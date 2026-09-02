@@ -1,0 +1,22 @@
+# Core Application & API Foundation
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.8.0
+pydantic-settings>=2.4.0
+python-dotenv>=1.0.1
+httpx>=0.27.0
+requests>=2.32.0
+
+# Frontend UI Foundation
+streamlit>=1.38.0
+
+# Document Ingestion & Parsers (Milestone 3)
+pypdf>=5.0.0
+python-docx>=1.1.0
+
+# Embeddings & Vector Storage (Milestone 4)
+sentence-transformers>=3.0.0
+qdrant-client>=1.10.0
+
+# Keyword & Sparse Retrieval (Milestone 5)
+rank-bm25>=0.2.2

@@ -1,0 +1,18 @@
+POLICY: Remote Work & Hybrid Operations Policy
+VERSION: 2.1
+EFFECTIVE DATE: 2026-01-01
+
+SECTION 1: Eligibility and Scope
+This policy applies to all exempt and non-exempt enterprise employees whose job functions can be executed productively in a remote environment. Remote work arrangements require written approval from department leadership and People Operations.
+
+SECTION 2: Core Working Hours and Availability
+Remote employees are required to remain active and accessible during designated core enterprise collaboration hours from 09:00 to 17:00 local time. Prompt communication across asynchronous channels (Slack, Email) and participation in scheduled team standups is mandatory.
+
+SECTION 3: Workspace and Equipment Stipends
+The company provides a one-time technology stipend of $500 for ergonomics and peripheral home-office setup. Enterprise laptops and security hardware are provided directly by IT Operations.
+
+SECTION 4: Data Security and Network Access
+Remote personnel must exclusively use company-managed virtual private networks (VPN) and enable multi-factor authentication (MFA) on all access portals. Processing enterprise documents on unmanaged personal computing devices is strictly prohibited.
+
+SECTION 5: Expense Reimbursement and Internet
+A monthly recurring reimbursement of $50 is allocated to offset high-speed home broadband expenses. Expense claims must be submitted by the final working day of each calendar month.

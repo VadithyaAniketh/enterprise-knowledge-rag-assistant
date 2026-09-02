@@ -1,0 +1,82 @@
+[
+  {
+    "id": "eval_01",
+    "query": "What is the annual paid time off (PTO) accrual rate and total days?",
+    "query_type": "semantic",
+    "target_document": "leave_policy.docx",
+    "target_section": "1. Annual Paid Time Off (PTO)",
+    "expected_keywords": ["20 days", "1.67 days per month", "accrue"]
+  },
+  {
+    "id": "eval_02",
+    "query": "How many days of unused PTO can an employee carry over to the next year?",
+    "query_type": "keyword",
+    "target_document": "leave_policy.docx",
+    "target_section": "1. Annual Paid Time Off (PTO)",
+    "expected_keywords": ["carry over up to 5 days", "March 31"]
+  },
+  {
+    "id": "eval_03",
+    "query": "What are the password complexity rules and master password requirements?",
+    "query_type": "hybrid",
+    "target_document": "it_security_policy.pdf",
+    "target_section": "Section 1: Password Standards and Authentication",
+    "expected_keywords": ["16 characters", "security keys", "authenticator"]
+  },
+  {
+    "id": "eval_04",
+    "query": "How quickly must an unattended workstation lock automatically?",
+    "query_type": "hybrid",
+    "target_document": "it_security_policy.pdf",
+    "target_section": "Section 2: Device Management and Endpoint Security",
+    "expected_keywords": ["5 minutes", "inactivity", "lock"]
+  },
+  {
+    "id": "eval_05",
+    "query": "What is the one-time technology stipend amount for remote home office setup?",
+    "query_type": "keyword",
+    "target_document": "remote_work_policy.txt",
+    "target_section": "SECTION 3: Workspace and Equipment Stipends",
+    "expected_keywords": ["$500", "technology stipend", "ergonomics"]
+  },
+  {
+    "id": "eval_06",
+    "query": "Where should employees report suspicious phishing emails or security incidents?",
+    "query_type": "keyword",
+    "target_document": "it_security_policy.pdf",
+    "target_section": "Section 3: Incident Response and Threat Escalation",
+    "expected_keywords": ["security@enterprise.com", "phishing attempt", "Security Operations Center"]
+  },
+  {
+    "id": "eval_07",
+    "query": "How many weeks of paid leave are primary caregivers entitled to?",
+    "query_type": "semantic",
+    "target_document": "leave_policy.docx",
+    "target_section": "3. Parental and Family Care Leave",
+    "expected_keywords": ["16 weeks", "primary caregivers", "100% of base salary"]
+  },
+  {
+    "id": "eval_08",
+    "query": "What are the guidelines regarding workplace harassment and non-discrimination?",
+    "query_type": "semantic",
+    "target_document": "employee_handbook.md",
+    "target_section": "Code of Conduct & Professional Ethics",
+    "expected_keywords": ["zero tolerance", "harassment", "discrimination"]
+  },
+  {
+    "id": "eval_09",
+    "query": "During which months are bi-annual performance evaluations conducted?",
+    "query_type": "keyword",
+    "target_document": "employee_handbook.md",
+    "target_section": "Performance Reviews & Compensation",
+    "expected_keywords": ["June and December", "performance reviews"]
+  },
+  {
+    "id": "eval_10",
+    "query": "What is the monthly high-speed internet reimbursement amount for remote staff?",
+    "query_type": "keyword",
+    "target_document": "remote_work_policy.txt",
+    "target_section": "SECTION 5: Expense Reimbursement and Internet",
+    "expected_keywords": ["$50", "high-speed home broadband", "reimbursement"]
+  }
+]
