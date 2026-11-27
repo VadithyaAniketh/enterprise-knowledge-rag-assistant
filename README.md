@@ -161,40 +161,80 @@ The project was identified as Free/unbilled by the user; its numerical account
 limits were not inferred from public pricing or independently inspected. No
 billing changes, paid resources or document-bearing live requests were made.
 
-## 🚀 Step-by-Step Running Guide
+## Windows / VS Code demo guide (Stage 2D)
 
-### 1. Environment Configuration
-```bash
-# Clone repository and create Python 3.13+ virtual environment
-python -m venv .venv
-.\.venv\Scripts\activate   # Windows
+Open **File > Open Folder > D:\EnterpriseKnowledgeRAG** in VS Code, then create
+two PowerShell terminals with **Terminal > New Terminal**. The existing `.venv`
+and local `.env` are ready; do not recreate them or copy over `.env`.
 
-# Install application dependencies in editable mode
-pip install -r requirements-dev.txt
-pip install -e .
+Terminal 1 — API (one worker; no Docker or Ollama):
 
-# Configure environment variables
-copy .env.example .env
+```powershell
+Set-Location -LiteralPath D:\EnterpriseKnowledgeRAG
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+.\.venv\Scripts\python.exe -B -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-### 2. Start Qdrant Vector Database
-You can run Qdrant locally via Docker:
-```bash
-docker run -d --name enterprise_rag_qdrant -p 6333:6333 -p 6334:6334 qdrant/qdrant:latest
+Terminal 2 — existing Streamlit interface:
+
+```powershell
+Set-Location -LiteralPath D:\EnterpriseKnowledgeRAG
+$env:BACKEND_API_URL = "http://127.0.0.1:8000"
+.\.venv\Scripts\python.exe -B -m streamlit run src/ui/app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
 ```
 
-### 3. Start the FastAPI Backend
-```bash
-uvicorn src.api.app:app --host 0.0.0.0 --port 8000 --reload
-```
-Interactive OpenAPI documentation will be available at: **`http://localhost:8000/docs`**.
+Open [the UI](http://127.0.0.1:8501) and [API documentation](http://127.0.0.1:8000/docs).
+The sidebar should show API Online, local storage, and document/vector counts.
+The first indexing or retrieval request can take longer while cached CPU models
+load; subsequent requests reuse them.
 
-### 4. Start the Streamlit Web Application
-In a separate terminal window:
-```bash
-streamlit run src/ui/app.py --server.port 8501
-```
-Open your browser at: **`http://localhost:8501`**.
+1. Upload `examples/moonbeam_demo_policy.md` using **Upload**, then **Upload & Index
+   Document**. This is fictional, non-confidential demo content.
+2. Ask: **What is the Moonbeam daily travel reimbursement cap, and when must
+   receipts be submitted?** Expect **INR 1,250 per day** and **within 7 calendar
+   days after returning from a trip**, with a citation to the sample document.
+   Expand **View Supporting Evidence** and check both facts against its text.
+   A matched citation is not an independent factual-support verdict.
+3. Ask: **How many days of paid parental leave does Moonbeam offer?** The sample
+   does not state this. Expect an explicit insufficient-information response.
+   Each answered question may consume a free-tier Gemini request; avoid repeated
+   submissions while a request is running.
+4. Re-uploading the same file must not increase the vector count. Press Ctrl+C in
+   Terminal 1, then rerun its API command. The sample must still be listed and
+   the status endpoint must show restored BM25 chunks and persistent vectors.
+5. The current UI does not provide a delete button. Use the API's
+   `DELETE /api/v1/documents/{document_id}` operation in `/docs` to delete only a
+   disposable sample you intentionally uploaded, never legacy or other data.
+
+Stop each process with **Ctrl+C in its own terminal**. To restart, rerun its
+command. Do not run multiple API workers against the same embedded directory.
+
+If Gemini is unavailable, the UI shows a sanitized error with retry/connectivity
+advice. An API-disconnected sidebar means the local API is stopped; a provider
+error means the API responded but hosted generation failed. No billing changes
+are needed to handle quota exhaustion: wait for the project's quota reset.
+
+Verification used these commands from PowerShell through the execution tool,
+with the project open in VS Code. Running the commands in VS Code's integrated
+terminals remains a manual user check, as requested. The existing UI layout was preserved.
+
+Stage 2D verification on November 27, 2026 used **two live Gemini requests**:
+its travel answer matched both the INR 1,250 daily cap and the 7-calendar-day
+receipt deadline in the displayed source text; the parental-leave question
+received an explicit insufficient-information response. API restart retained one
+sample document, two vectors and two BM25 chunks. Dense and BM25 searches both
+returned the persisted sample. Duplicate upload did not increase counts; deletion
+was tested only on a newly created disposable sample. A simulated provider outage
+showed a useful HTTP 503 message in the actual UI without calling Gemini.
+
+The final offline suite passed **130 tests**, with one existing Starlette/httpx
+deprecation warning. Small-corpus BM25 matches and citation page/section checks
+were corrected, and uncited substantive answers no longer receive a grounded
+flag. These reference checks do not establish semantic factual support by
+themselves. Verification servers were stopped afterward so the terminal commands
+above can start cleanly; the main sample remains indexed. No key, legacy database,
+backup, billing setting or GitHub remote was changed.
 
 ---
 
@@ -215,7 +255,7 @@ Open your browser at: **`http://localhost:8501`**.
 ## 🧪 Running Automated Tests
 
 ```bash
-# Run the complete test suite (94 tests)
+# Run the complete test suite
 pytest -v
 
 # Run with test coverage report
@@ -224,7 +264,7 @@ pytest --cov=src --cov-report=term-missing
 
 ---
 
-## 🐳 Docker Deployment
+## Optional historical Docker/server deployment (not used by the local demo)
 
 To launch the complete multi-service stack with a single command:
 ```bash

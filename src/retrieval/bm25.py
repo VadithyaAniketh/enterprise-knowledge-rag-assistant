@@ -95,6 +95,9 @@ class BM25Retriever:
             for cid in self._corpus_chunk_ids
         ]
         self._bm25 = BM25Okapi(self._tokenized_corpus)
+        # In tiny corpora Okapi IDF may be zero/negative even for exact matches.
+        # Keep matching terms eligible for rank fusion; nonmatches still score 0.
+        self._bm25.idf = {term: max(value, 1e-6) for term, value in self._bm25.idf.items()}
 
     def count_chunks(self) -> int:
         """Return total chunks currently tracked in the BM25 corpus."""

@@ -137,12 +137,13 @@ class GenerationService:
 
         verified_count = sum(1 for c in verified_citations if c.is_verified)
         unverified_count = len(verified_citations) - verified_count
-        is_grounded = unverified_count == 0
 
         # Check if the LLM itself declared insufficient context
         has_sufficient = True
         if INSUFFICIENT_CONTEXT_MESSAGE.lower() in raw_answer.lower():
             has_sufficient = False
+
+        is_grounded = unverified_count == 0 and (verified_count > 0 or not has_sufficient)
 
         total_elapsed_ms = (time.perf_counter() - total_start) * 1000.0
         logger.info(

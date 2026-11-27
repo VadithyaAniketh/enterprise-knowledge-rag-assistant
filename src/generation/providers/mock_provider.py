@@ -56,7 +56,7 @@ class MockLLMProvider(BaseLLMProvider):
         if any(term in question_text for term in ["password", "authenticator", "mfa", "credential"]):
             return (
                 "All workforce members must utilize master passwords of at least 16 characters with mandatory hardware security keys or authenticator apps "
-                "[doc:it_security_policy.pdf, page:1, section:Section 1: Password Standards and Authentication]."
+                "[doc:it_security_policy.pdf, page:1]."
             )
 
         if any(term in question_text for term in ["workstation", "lock", "inactivity", "unattended"]):

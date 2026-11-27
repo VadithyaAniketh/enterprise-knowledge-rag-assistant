@@ -128,7 +128,7 @@ def submit_query_to_backend(question: str, top_k: int = 5) -> Dict[str, Any]:
     except httpx.TimeoutException:
         return {
             "success": False,
-            "error": "Query request timed out. The local LLM inference is taking longer than expected. Please retry.",
+            "error": "Query request timed out. The API or hosted model is taking longer than expected. Please retry.",
         }
     except Exception as e:
         return {"success": False, "error": f"Connection error: {e}"}
@@ -173,7 +173,7 @@ with st.sidebar:
     )
 
     if uploaded_file is not None:
-        if st.button("🚀 Upload & Index Document", use_container_width=True, type="primary"):
+        if st.button("🚀 Upload & Index Document", width="stretch", type="primary"):
             with st.spinner(f"Ingesting & indexing '{uploaded_file.name}'..."):
                 res = upload_document_to_backend(uploaded_file)
                 if res["success"]:
@@ -211,9 +211,10 @@ with st.sidebar:
 
 st.markdown('<div class="main-title">Enterprise Knowledge RAG Assistant</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="sub-title">Natural-language question answering strictly grounded in verified organizational documentation with traceable citations.</div>',
+    '<div class="sub-title">Document-based answers with traceable citations and source evidence to inspect.</div>',
     unsafe_allow_html=True,
 )
+st.caption("Source references link to retrieved text. Inspect the evidence to confirm factual support.")
 
 # Initialize Chat History in Session State
 if "messages" not in st.session_state:
@@ -227,6 +228,8 @@ for msg in st.session_state.messages:
         # If assistant response has metadata, render source citations and evidence
         if msg["role"] == "assistant" and "metadata" in msg:
             meta = msg["metadata"]
+            if meta.get("has_sufficient_context", True) and not meta.get("is_grounded", False):
+                st.warning("This answer has missing or invalid source references. Verify it against the evidence.")
 
             # 1. Show Verified Citation Badges
             citations = meta.get("citations", [])
@@ -292,6 +295,8 @@ if user_query:
                 if not has_sufficient:
                     st.warning("⚠️ **Notice:** The knowledge base does not contain sufficient evidence to fully answer this question.")
 
+                if has_sufficient and not data.get("is_grounded", False):
+                    st.warning("This answer has missing or invalid source references. Verify it against the evidence.")
                 st.markdown(answer_text)
 
                 # Render Citation Badges

@@ -82,7 +82,7 @@ class GenerationResponse(BaseModel):
     citations: List[Citation] = Field(default_factory=list, description="Extracted and verified citations")
     verified_citations_count: int = Field(default=0, description="Count of successfully verified citations")
     unverified_citations_count: int = Field(default=0, description="Count of invalid/hallucinated citations")
-    is_grounded: bool = Field(default=True, description="Whether all citations are verified")
+    is_grounded: bool = Field(default=True, description="Whether source references pass structural checks; not a semantic fact-check")
     has_sufficient_context: bool = Field(
         default=True,
         description="False if context was empty or below relevance threshold",

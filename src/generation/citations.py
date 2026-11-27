@@ -154,31 +154,21 @@ class CitationVerifier:
         verified_list: List[Citation] = []
 
         for citation in citations:
-            # If already verified (e.g. from direct [SOURCE N] map), preserve
-            if citation.is_verified and citation.chunk_id:
-                verified_list.append(citation)
-                continue
-
-            target_doc = citation.document_name.lower().strip()
+            target_doc = citation.document_name.casefold().strip()
             matched_block: Optional[ContextBlock] = None
-
-            # Find matching document name in context
             for block in context_blocks:
-                block_doc = block.document_name.lower().strip()
-                if target_doc in block_doc or block_doc in target_doc:
-                    # Document matches! Check page/section consistency
-                    matched_block = block
-                    
-                    # If page number specified, prefer block with matching page
-                    if citation.page_number is not None and block.page_number == citation.page_number:
-                        matched_block = block
-                        break
-                    
-                    # If section specified, prefer block with matching section
-                    if citation.section_title and block.section_title:
-                        if citation.section_title.lower() in block.section_title.lower():
-                            matched_block = block
-                            break
+                if citation.chunk_id is not None and citation.chunk_id != block.chunk_id:
+                    continue
+                if target_doc != block.document_name.casefold().strip():
+                    continue
+                if citation.page_number is not None and citation.page_number != block.page_number:
+                    continue
+                if citation.section_title:
+                    section = " ".join(citation.section_title.split()).casefold()
+                    if section != " ".join((block.section_title or "").split()).casefold():
+                        continue
+                matched_block = block
+                break
 
             if matched_block is not None:
                 citation.is_verified = True
@@ -188,7 +178,7 @@ class CitationVerifier:
             else:
                 citation.is_verified = False
                 citation.verification_reason = (
-                    f"Document '{citation.document_name}' does not match any retrieved source in context."
+                    f"Document '{citation.document_name}' does not match any retrieved source with the stated page/section in context."
                 )
                 logger.warning("Unverified citation detected: %s (%s)", citation.raw_citation, citation.verification_reason)
 
