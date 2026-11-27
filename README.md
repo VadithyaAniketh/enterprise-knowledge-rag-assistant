@@ -94,9 +94,10 @@ separate empty knowledge base. Startup refuses inconsistent recovered data.
 `bm25_chunks`, alongside vector and indexed-manifest counts. Incomplete counts,
 pending/failed documents or unavailable vector storage report `degraded`.
 
-Stage 2B is storage-only. No LLM has been configured or validated; the existing
-generation settings remain unchanged. Focused tests use deterministic mock
-embeddings, temporary SQLite and embedded Qdrant, and do not download models:
+Stage 2B validated storage independently of an LLM. Hosted generation preparation
+and its current validation are described in Stage 2C below. Focused storage tests
+use deterministic mock embeddings, temporary SQLite and embedded Qdrant, and do
+not download models:
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m pytest tests/integration/test_local_persistence.py -p no:cacheprovider
@@ -153,7 +154,7 @@ included in both dependency declarations for fresh installs. Stage 2C does not
 establish that the full upload-to-hosted-answer flow or VS Code startup works.
 
 Validation on November 27, 2026: both models ran offline using the existing CPU
-virtual environment; the full offline suite passed 119 tests. The model cache
+virtual environment; the full offline suite passed 120 tests. The model cache
 contained 183,435,046 bytes (174.937 MiB). Gemini model discovery and one sample
 generation returned HTTP 200, with `gemini-3.5-flash-lite` answering `READY`.
 The project was identified as Free/unbilled by the user; its numerical account

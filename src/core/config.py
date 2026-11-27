@@ -88,12 +88,23 @@ class QdrantSettings(BaseSettings):
     mode: Literal["local", "server", "memory"] = Field(
         default="local", validation_alias="QDRANT_MODE",
     )
-    path: str = Field(
+    local_path: str = Field(
         default_factory=lambda: str(data_directory() / "qdrant"),
         validation_alias="QDRANT_PATH",
     )
 
-    @field_validator("path", mode="after")
+    def __init__(self, **values):
+        # Preserve the public constructor while avoiding BaseSettings reading the
+        # case-insensitive Windows PATH environment variable as a field value.
+        if "path" in values:
+            values["local_path"] = values.pop("path")
+        super().__init__(**values)
+
+    @property
+    def path(self) -> str:
+        return self.local_path
+
+    @field_validator("local_path", mode="after")
     @classmethod
     def absolute_path(cls, value: str) -> str:
         return str(resolve_path(value))

@@ -43,6 +43,13 @@ def test_default_external_directory_does_not_depend_on_checkout(tmp_path, monkey
     assert data_directory() == tmp_path / "external"
 
 
+def test_default_vector_directory_does_not_read_windows_system_path(tmp_path, monkeypatch):
+    monkeypatch.delenv("QDRANT_PATH", raising=False)
+    monkeypatch.setenv("RAG_DATA_DIR", str(tmp_path / "external"))
+    monkeypatch.setenv("PATH", "C:/Windows;C:/SomeProgram")
+    assert QdrantSettings(_env_file=None).path == str(tmp_path / "external/qdrant")
+
+
 def test_relocated_checkout_reads_its_own_env_from_another_cwd(tmp_path):
     checkout = tmp_path / "relocated-checkout"
     shutil.copytree(PROJECT_ROOT / "src", checkout / "src", ignore=shutil.ignore_patterns("__pycache__"))
