@@ -46,6 +46,14 @@ class IngestionError(AppError):
         super().__init__(message=message, status_code=500, details=details)
 
 
+class UnreadableDocumentError(IngestionError):
+    """A document cannot yield readable text; actionable client error, not HTTP 500."""
+
+    def __init__(self, message: str, details: Optional[Any] = None) -> None:
+        super().__init__(message, details)
+        self.status_code = 422
+
+
 class StorageError(AppError):
     """Raised when vector database or metadata storage operations fail."""
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, Optional, Union
 
-from src.core.exceptions import AppError, StorageError
+from src.core.exceptions import AppError, UnreadableDocumentError
 from src.storage.coordination import synchronized
 from src.core.logging import setup_logging
 from src.indexing.models import IndexingResult
@@ -152,12 +152,12 @@ class IndexingService:
         doc_name = processed_doc.metadata.document_name
         doc_type = processed_doc.metadata.document_type.value
 
+        if not processed_doc.chunks:
+            raise UnreadableDocumentError("Document contains no readable text. Upload a searchable document or enable local PDF OCR.")
         replacing = False
         try:
             # Compute embeddings before replacing persisted records.
             chunks = processed_doc.chunks
-            if not chunks:
-                raise StorageError("Document contains no indexable text.")
             embeddings = self.embedding_service.embed_chunks(chunks)
             replacing = True
             self.metadata_store.record_document(processed_doc=processed_doc, status="processing")

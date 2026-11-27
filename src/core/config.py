@@ -287,6 +287,12 @@ class IngestionSettings(BaseSettings):
         extra="ignore",
     )
 
+    pdf_ocr_enabled: bool = Field(default=True, validation_alias="PDF_OCR_ENABLED")
+    pdf_ocr_dpi: int = Field(default=300, ge=100, le=400, validation_alias="PDF_OCR_DPI")
+    pdf_ocr_language: str = Field(default="eng", validation_alias="PDF_OCR_LANGUAGE")
+    pdf_ocr_timeout_seconds: float = Field(default=60, gt=0, le=300, validation_alias="PDF_OCR_TIMEOUT_SECONDS")
+    tesseract_cmd: Optional[str] = Field(default=None, validation_alias="TESSERACT_CMD")
+
     chunk_size: int = Field(
         default=512,
         validation_alias=AliasChoices("CHUNK_SIZE", "chunk_size"),

@@ -1,355 +1,230 @@
-"""Streamlit user interface for the Enterprise Knowledge RAG Assistant."""
+"""Atlas — a local document workspace with transparent source evidence."""
 
 import os
-from typing import Any, Dict, List, Optional
-import httpx
+from pathlib import Path
+import sys
+
 import streamlit as st
 
-# Application Configuration
-BACKEND_API_URL = os.getenv("BACKEND_API_URL", "http://localhost:8000").rstrip("/")
+# Streamlit also works when launched using an absolute script path.
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from src.ui.api_client import APIClient
+from src.ui.presentation import answer_state, safe, source_card
 
-st.set_page_config(
-    page_title="Enterprise Knowledge RAG Assistant",
-    page_icon="🏢",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-# Custom Corporate CSS
-st.markdown(
-    """
-    <style>
-    .main-title {
-        font-size: 2.2rem;
-        font-weight: 700;
-        color: #1E293B;
-        margin-bottom: 0.2rem;
-    }
-    .sub-title {
-        font-size: 1.05rem;
-        color: #64748B;
-        margin-bottom: 1.5rem;
-    }
-    .evidence-card {
-        background-color: #F8FAFC;
-        border: 1px solid #E2E8F0;
-        border-radius: 8px;
-        padding: 12px 16px;
-        margin-bottom: 10px;
-        font-size: 0.9rem;
-    }
-    .citation-badge {
-        display: inline-block;
-        background-color: #EFF6FF;
-        color: #1D4ED8;
-        border: 1px solid #BFDBFE;
-        border-radius: 4px;
-        padding: 2px 8px;
-        font-size: 0.82rem;
-        font-weight: 500;
-        margin-right: 6px;
-        margin-bottom: 4px;
-    }
-    .metric-badge {
-        font-size: 0.8rem;
-        color: #475569;
-        background-color: #F1F5F9;
-        padding: 3px 8px;
-        border-radius: 4px;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.set_page_config(page_title="Atlas · Enterprise knowledge", page_icon=":material/hub:",
+                   layout="wide", initial_sidebar_state="auto")
+st.html(Path(__file__).with_name("styles.css"))
+API_URL = os.getenv("BACKEND_API_URL", "http://127.0.0.1:8000").rstrip("/")
+api = APIClient(API_URL)
+for key, default in {"messages": [], "workspace_view": "Ask workspace", "upload_receipt": None}.items():
+    st.session_state.setdefault(key, default)
 
 
-def fetch_backend_status() -> Optional[Dict[str, Any]]:
-    """Query backend status API endpoint."""
-    try:
-        with httpx.Client(timeout=3.0) as client:
-            resp = client.get(f"{BACKEND_API_URL}/api/v1/status")
-            if resp.status_code == 200:
-                return resp.json()
-    except Exception:
-        pass
-    return None
+@st.cache_data(ttl=5, max_entries=8, show_spinner=False)
+def load_workspace(base_url):
+    client = APIClient(base_url)
+    return client.status(), client.documents()
 
 
-def fetch_documents_list() -> List[Dict[str, Any]]:
-    """Retrieve list of indexed documents from backend."""
-    try:
-        with httpx.Client(timeout=4.0) as client:
-            resp = client.get(f"{BACKEND_API_URL}/api/v1/documents")
-            if resp.status_code == 200:
-                return resp.json()
-    except Exception:
-        pass
-    return []
+def refresh_workspace():
+    load_workspace.clear()
 
 
-def upload_document_to_backend(uploaded_file) -> Dict[str, Any]:
-    """Upload and index a document through the backend REST API."""
-    files = {
-        "file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type or "application/octet-stream")
-    }
-    with httpx.Client(timeout=60.0) as client:
-        resp = client.post(f"{BACKEND_API_URL}/api/v1/documents/upload", files=files)
-        if resp.status_code in (200, 201):
-            return {"success": True, "data": resp.json()}
-        else:
-            try:
-                err_data = resp.json().get("error", {})
-                msg = err_data.get("message", resp.text)
-            except Exception:
-                msg = resp.text
-            return {"success": False, "error": f"Upload failed ({resp.status_code}): {msg}"}
+def open_library():
+    st.session_state.workspace_view = "Document library"
 
 
-def submit_query_to_backend(question: str, top_k: int = 5) -> Dict[str, Any]:
-    """Send natural language query to backend API."""
-    payload = {
-        "question": question,
-        "top_k": top_k,
-        "max_context_chars": 4000,
-        "relevance_threshold": None,
-    }
-    try:
-        with httpx.Client(timeout=120.0) as client:
-            resp = client.post(f"{BACKEND_API_URL}/api/v1/query", json=payload)
-            if resp.status_code == 200:
-                return {"success": True, "data": resp.json()}
-            else:
-                try:
-                    err_data = resp.json().get("error", {})
-                    msg = err_data.get("message", resp.text)
-                except Exception:
-                    msg = resp.text
-                return {"success": False, "error": f"Query failed ({resp.status_code}): {msg}"}
-    except httpx.TimeoutException:
-        return {
-            "success": False,
-            "error": "Query request timed out. The API or hosted model is taking longer than expected. Please retry.",
-        }
-    except Exception as e:
-        return {"success": False, "error": f"Connection error: {e}"}
+def prepare_question(question):
+    # Draft only. Choosing an idea never sends a hosted-model request.
+    st.session_state.question_input = question
 
 
-# ==============================================================================
-# Sidebar: System Health, Document Upload & Knowledge Base
-# ==============================================================================
-with st.sidebar:
-    st.image("https://img.icons8.com/color/96/knowledge-sharing.png", width=64)
-    st.markdown("### 🏢 Knowledge Base")
-
-    # 1. Operational Status Indicator
-    status_info = fetch_backend_status()
-    if status_info:
-        qdrant_ok = status_info.get("qdrant_connected", False)
-        st.success(f"🟢 API Online (v{status_info.get('api_version', '0.1.0')})")
-        if qdrant_ok:
-            st.markdown(f"**Vector storage:** 🟢 {status_info.get('storage_mode', 'unknown')}")
-        else:
-            st.markdown("**Vector storage:** 🔴 Unavailable")
-        if status_info.get("status") == "degraded":
-            st.warning("Knowledge-base storage is incomplete or unavailable. Check API status and logs.")
-
-        col1, col2 = st.columns(2)
-        with col1:
-            st.metric("Documents", status_info.get("total_documents_indexed", 0))
-        with col2:
-            st.metric("Vectors", status_info.get("total_vectors_in_qdrant", 0))
-    else:
-        st.error("🔴 Backend API Disconnected")
-        st.caption(f"Cannot reach `{BACKEND_API_URL}`. Ensure FastAPI backend is running.")
-
-    st.markdown("---")
-
-    # 2. Document Upload Section
-    st.markdown("#### 📤 Upload & Index Document")
-    uploaded_file = st.file_uploader(
-        "Select policy document",
-        type=["pdf", "docx", "txt", "md"],
-        help="Supported formats: PDF, Microsoft Word (.docx), Plain Text (.txt), Markdown (.md)",
-    )
-
-    if uploaded_file is not None:
-        if st.button("🚀 Upload & Index Document", width="stretch", type="primary"):
-            with st.spinner(f"Ingesting & indexing '{uploaded_file.name}'..."):
-                res = upload_document_to_backend(uploaded_file)
-                if res["success"]:
-                    data = res["data"]
-                    st.success(
-                        f"✅ **{data['document_name']}** indexed successfully!\n"
-                        f"- Chunks: {data['total_chunks']} | Vectors: {data['total_vectors_indexed']}\n"
-                        f"- Time: {data['duration_seconds']:.2f}s"
-                    )
-                    st.rerun()
-                else:
-                    st.error(res["error"])
-
-    st.markdown("---")
-
-    # 3. Indexed Documents Manifest
-    st.markdown("#### 📚 Indexed Repository")
-    docs_list = fetch_documents_list()
-    if docs_list:
-        with st.expander(f"Tracked Documents ({len(docs_list)})", expanded=False):
-            for doc in docs_list:
-                status_icon = "🟢" if doc.get("status") == "indexed" else "🔴"
-                st.markdown(
-                    f"**{status_icon} {doc['document_name']}**  \n"
-                    f"`{doc['document_type'].upper()}` | {doc.get('total_chunks', 0)} chunks | {doc.get('file_size_bytes', 0):,} bytes"
-                )
-                st.divider()
-    else:
-        st.caption("No documents currently indexed. Upload files above to populate.")
+def select_source(message_index, source_index):
+    st.session_state[f"selected_source_{message_index}"] = source_index
 
 
-# ==============================================================================
-# Main Interface: Chat, Grounded Answers & Source Verification
-# ==============================================================================
-
-st.markdown('<div class="main-title">Enterprise Knowledge RAG Assistant</div>', unsafe_allow_html=True)
-st.markdown(
-    '<div class="sub-title">Document-based answers with traceable citations and source evidence to inspect.</div>',
-    unsafe_allow_html=True,
-)
-st.caption("Source references link to retrieved text. Inspect the evidence to confirm factual support.")
-
-# Initialize Chat History in Session State
-if "messages" not in st.session_state:
+def clear_conversation():
     st.session_state.messages = []
+    for key in list(st.session_state):
+        if key.startswith("selected_source_"):
+            del st.session_state[key]
 
-# Display Conversation History
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
 
-        # If assistant response has metadata, render source citations and evidence
-        if msg["role"] == "assistant" and "metadata" in msg:
-            meta = msg["metadata"]
-            if meta.get("has_sufficient_context", True) and not meta.get("is_grounded", False):
-                st.warning("This answer has missing or invalid source references. Verify it against the evidence.")
+def render_answer(data, index):
+    state, label = answer_state(data)
+    st.html(f'<div class="answer-label {state}">{safe(label)}</div>')
+    if state == "insufficient":
+        st.warning("The documents do not provide enough information to answer this question.", icon=":material/info:")
+    elif state == "unverified":
+        st.warning("This answer has missing or invalid source references. Verify it against the evidence.", icon=":material/warning:")
+    st.markdown(data.get("answer", ""))
+    sources = data.get("sources", [])
+    if sources:
+        st.html('<div class="section-kicker">Inspect the evidence</div>')
+        # Each citation resolves to an exact retrieved chunk, not merely a filename.
+        verified_ids = {c.get("chunk_id") for c in data.get("citations", []) if c.get("is_verified")}
+        with st.container(horizontal=True, gap="xsmall"):
+            for source in sources:
+                if source.get("chunk_id") in verified_ids:
+                    loc = f" · p. {source['page_number']}" if source.get("page_number") else ""
+                    st.button(f"Source {source['source_index']}{loc}", icon=":material/format_quote:",
+                              key=f"cite_{index}_{source['source_index']}", on_click=select_source,
+                              args=(index, source["source_index"]), help=f"Open evidence from {source['document_name']}")
+        selected = st.session_state.get(f"selected_source_{index}")
+        for source in sources:
+            source_index = source["source_index"]
+            with st.expander(f"{source_index:02d} · {source['document_name']}",
+                             expanded=selected == source_index, icon=":material/article:"):
+                st.html(source_card(source))
+                st.caption("Reference matched to this passage." if source.get("chunk_id") in verified_ids
+                           else "Retrieved passage · no verified citation to this chunk.")
+        st.caption("Verified references identify the source. Compare the answer with the passage to check factual support.")
+    latency = data.get("latency", {})
+    duration = latency.get("total_ms")
+    timing = f"{duration / 1000:.1f}s · " if isinstance(duration, (int, float)) else ""
+    st.html(f'<div class="answer-footer">{safe(timing)}{safe(data.get("provider", ""))} · '
+            f'{safe(data.get("model_name", ""))} · {len(sources)} retrieved passages</div>')
 
-            # 1. Show Verified Citation Badges
-            citations = meta.get("citations", [])
-            if citations:
-                st.markdown("**Source Citations:**")
-                badges_html = "".join([
-                    f'<span class="citation-badge">📌 {c["document_name"]}' +
-                    (f' (p. {c["page_number"]})' if c.get("page_number") else '') +
-                    (f' — {c["section_title"]}' if c.get("section_title") else '') +
-                    f'</span>'
-                    for c in citations if c.get("is_verified", True)
-                ])
-                st.markdown(badges_html, unsafe_allow_html=True)
 
-            # 2. Expandable Supporting Evidence Block
-            sources = meta.get("sources", [])
-            if sources:
-                with st.expander(f"🔍 View Supporting Evidence ({len(sources)} source chunks)", expanded=False):
-                    for src in sources:
-                        page_str = f"Page {src['page_number']}" if src.get("page_number") else "Full Document"
-                        sec_str = f" | Section: {src['section_title']}" if src.get("section_title") else ""
-                        score_val = src.get("score", 0.0)
+# Render identity and navigation before network reads.
+with st.sidebar:
+    st.html('<div class="brand"><div class="brand-mark">A</div><div><div class="brand-word">ATLAS</div>'
+            '<div class="brand-sub">ENTERPRISE KNOWLEDGE</div></div></div>')
+    st.html('<div class="side-label">Your workspace</div>')
+    view = st.radio("Workspace", ["Ask workspace", "Document library"], key="workspace_view", label_visibility="collapsed")
+    st.button("Add documents", icon=":material/add:", width="stretch", on_click=open_library)
+    st.html('<div class="sidebar-note"><strong>Answers worth inspecting.</strong>Your documents become searchable knowledge, with the original passages always one click away.</div>')
+    status_slot = st.container()
+    st.button("Refresh connection", icon=":material/refresh:", width="stretch", on_click=refresh_workspace)
+    with st.expander("Answer settings", icon=":material/tune:"):
+        top_k = st.slider("Retrieved passages", 1, 10, 3, help="More passages add context and can increase response time.")
+        st.caption("Each question is independent. Previous chat messages are not sent to the model.")
+    st.caption("Local workspace · Hosted generation")
 
-                        st.markdown(
-                            f"""
-                            <div class="evidence-card">
-                                <strong>[SOURCE {src['source_index']}] {src['document_name']}</strong> ({page_str}{sec_str})<br>
-                                <span style="font-size: 0.8rem; color: #64748B;">Relevance Score: {score_val:.4f} | Chunk ID: <code>{src['chunk_id'][:12]}...</code></span>
-                                <hr style="margin: 6px 0;">
-                                <p style="margin-bottom: 0; white-space: pre-wrap;">{src['text']}</p>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
+status_result, documents_result = load_workspace(API_URL)
+status_info = status_result.get("data", {})
+docs = documents_result.get("data", []) if documents_result["success"] else []
+online = status_result["success"]
+with status_slot:
+    connected = online and status_info.get("qdrant_connected", False)
+    st.html('<div class="side-label">Connection</div>'
+            f'<div class="connection {"" if connected else "offline"}"><i class="status-dot"></i>'
+            f'{"API & storage connected" if connected else "Storage unavailable" if online else "API disconnected"}</div>')
+    if online:
+        st.html(f'<div class="sidebar-counts"><div><b>{safe(status_info.get("total_documents_indexed", 0))}</b><span>documents</span></div>'
+                f'<div><b>{safe(status_info.get("total_vectors_in_qdrant", 0))}</b><span>vectors</span></div></div>')
+        if status_info.get("status") == "degraded":
+            st.warning("Some stored records have no available chunks. They are not recovered documents.")
+    else:
+        st.caption("Start the API in Terminal 1, then refresh.")
 
-            # 3. Latency & Grounding Footer
-            lat = meta.get("latency", {})
-            st.markdown(
-                f'<span class="metric-badge">⚡ Latency: {lat.get("total_ms", 0):.0f}ms (Retrieval: {lat.get("retrieval_ms", 0):.0f}ms, Gen: {lat.get("generation_ms", 0):.0f}ms) | Model: {meta.get("model_name", "N/A")}</span>',
-                unsafe_allow_html=True,
-            )
+page_name = "Ask workspace" if view == "Ask workspace" else "Document library"
+provider = status_info.get("llm_provider", "Hosted model")
+st.html(f'<div class="topline"><div class="breadcrumb">WORKSPACE &nbsp; / &nbsp; <b>{safe(page_name)}</b></div>'
+        f'<span class="pill">{safe(provider.capitalize())} · hosted answers</span></div>')
 
-# User Query Input
-user_query = st.chat_input("Ask a question about enterprise policies, security, benefits, or guidelines...")
+if not online:
+    st.error(status_result["error"], icon=":material/cloud_off:")
 
-if user_query:
-    # Append and render user query
-    st.session_state.messages.append({"role": "user", "content": user_query})
-    with st.chat_message("user"):
-        st.markdown(user_query)
-
-    # Execute RAG query against FastAPI backend
-    with st.chat_message("assistant"):
-        with st.spinner("Retrieving knowledge and synthesizing grounded answer..."):
-            query_res = submit_query_to_backend(user_query)
-
-            if query_res["success"]:
-                data = query_res["data"]
-                answer_text = data.get("answer", "")
-                has_sufficient = data.get("has_sufficient_context", True)
-
-                # Render warning if context is insufficient
-                if not has_sufficient:
-                    st.warning("⚠️ **Notice:** The knowledge base does not contain sufficient evidence to fully answer this question.")
-
-                if has_sufficient and not data.get("is_grounded", False):
-                    st.warning("This answer has missing or invalid source references. Verify it against the evidence.")
-                st.markdown(answer_text)
-
-                # Render Citation Badges
-                citations = data.get("citations", [])
-                if citations:
-                    st.markdown("**Source Citations:**")
-                    badges_html = "".join([
-                        f'<span class="citation-badge">📌 {c["document_name"]}' +
-                        (f' (p. {c["page_number"]})' if c.get("page_number") else '') +
-                        (f' — {c["section_title"]}' if c.get("section_title") else '') +
-                        f'</span>'
-                        for c in citations if c.get("is_verified", True)
-                    ])
-                    st.markdown(badges_html, unsafe_allow_html=True)
-
-                # Render Supporting Evidence
-                sources = data.get("sources", [])
-                if sources:
-                    with st.expander(f"🔍 View Supporting Evidence ({len(sources)} source chunks)", expanded=False):
-                        for src in sources:
-                            page_str = f"Page {src['page_number']}" if src.get("page_number") else "Full Document"
-                            sec_str = f" | Section: {src['section_title']}" if src.get("section_title") else ""
-                            score_val = src.get("score", 0.0)
-
-                            st.markdown(
-                                f"""
-                                <div class="evidence-card">
-                                    <strong>[SOURCE {src['source_index']}] {src['document_name']}</strong> ({page_str}{sec_str})<br>
-                                    <span style="font-size: 0.8rem; color: #64748B;">Relevance Score: {score_val:.4f} | Chunk ID: <code>{src['chunk_id'][:12]}...</code></span>
-                                    <hr style="margin: 6px 0;">
-                                    <p style="margin-bottom: 0; white-space: pre-wrap;">{src['text']}</p>
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
-
-                # Latency & Model Footer
-                lat = data.get("latency", {})
-                st.markdown(
-                    f'<span class="metric-badge">⚡ Latency: {lat.get("total_ms", 0):.0f}ms (Retrieval: {lat.get("retrieval_ms", 0):.0f}ms, Gen: {lat.get("generation_ms", 0):.0f}ms) | Model: {data.get("model_name", "N/A")}</span>',
-                    unsafe_allow_html=True,
-                )
-
-                # Save assistant response to session state
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": answer_text,
-                    "metadata": data,
-                })
+if view == "Document library":
+    st.html('<div class="hero"><div class="eyebrow">Build your knowledge base</div><h1>A home for<br><span>what you know.</span></h1>'
+            '<p>Add a document. We’ll extract its text, index its passages, and make it ready for questions.</p></div>')
+    with st.container(key="upload_panel", gap="small"):
+        st.subheader("Add a document", anchor=False)
+        uploaded_file = st.file_uploader("Choose a document", type=["pdf", "docx", "txt", "md", "markdown"],
+                                        max_upload_size=25, label_visibility="collapsed", disabled=not online, key="document_upload")
+        st.caption("PDF, Word, text or Markdown · Up to 25 MB · Scans and outlined PDFs use local OCR.")
+        if uploaded_file:
+            st.button("Index document", icon=":material/upload:", type="primary", key="index_document", width="stretch", disabled=not online)
+            if st.session_state.index_document:
+                with st.status("Indexing document…", expanded=True) as progress:
+                    st.write("The API is extracting text, creating embeddings and saving searchable passages. OCR pages can take longer.")
+                    result = api.upload(uploaded_file)
+                    st.session_state.upload_receipt = result
+                    if result["success"]:
+                        progress.update(label="Already indexed" if result["data"].get("is_duplicate") else "Document indexed", state="complete", expanded=False)
+                        refresh_workspace()
+                        st.rerun()
+                    else:
+                        progress.update(label="Document could not be indexed", state="error", expanded=False)
+        receipt = st.session_state.upload_receipt
+        if receipt:
+            if receipt["success"]:
+                data = receipt["data"]
+                duplicate = data.get("is_duplicate", False)
+                st.success("Already in your library. No duplicate chunks or vectors were created." if duplicate else "Indexed and ready for questions.", icon=":material/check_circle:")
+                st.html(f'<div class="document-name">{safe(data["document_name"])}</div>')
+                st.caption(f"{data['total_chunks']} chunks · {data['total_vectors_indexed']} vectors · {data['duration_seconds']:.2f}s")
             else:
-                error_msg = f"❌ **Error:** {query_res['error']}"
-                st.error(error_msg)
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": error_msg,
-                })
+                code = f" ({receipt['status']})" if receipt.get("status") else ""
+                st.error(f"Upload failed{code}: {receipt['error']}", icon=":material/error:")
+    st.html('<div class="section-kicker">Your indexed documents</div>')
+    if not documents_result["success"]:
+        st.error("Document list unavailable. Refresh the connection to try again.")
+    elif not docs:
+        st.html('<div class="empty-library"><strong>Your library starts here.</strong>Upload your first document above to make it searchable.</div>')
+    else:
+        search = st.text_input("Find a document", placeholder="Search filenames…", key="document_search")
+        visible_docs = [doc for doc in docs if search.casefold() in doc["document_name"].casefold()]
+        st.caption(f"{len(visible_docs)} of {len(docs)} documents")
+        for doc in visible_docs:
+            complete = doc.get("status") == "indexed" and doc.get("total_chunks", 0) > 0
+            state = "Indexed" if complete else "Incomplete · not available for answers"
+            st.html(f'<div class="document-row"><div class="document-name">{safe(doc["document_name"])}</div>'
+                    f'<div class="document-meta">{safe(doc.get("document_type", "").upper())} · {safe(doc.get("total_chunks", 0))} chunks · '
+                    f'{doc.get("file_size_bytes", 0) / 1024:.1f} KB</div><div class="document-state {"" if complete else "incomplete"}">{state}</div></div>')
+        if not visible_docs:
+            st.caption("No filenames match. Try a shorter search.")
+    st.button("Go to ask workspace", icon=":material/arrow_forward:", on_click=lambda: st.session_state.update(workspace_view="Ask workspace"))
+else:
+    if not st.session_state.messages:
+        st.html('<div class="hero"><div class="eyebrow">Your enterprise knowledge assistant</div><h1>Your documents.<br><span>A clearer answer.</span></h1>'
+                '<p>Find the insight, skip the search. Ask in plain language and follow every answer back to its source.</p>'
+                '<div class="workflow"><span><b>01</b> Add documents</span><span><b>02</b> Ask a question</span><span><b>03</b> Inspect the evidence</span></div></div>')
+        if online and documents_result["success"] and not docs:
+            st.info("Add your first document to get started.", icon=":material/library_add:")
+            st.button("Open document library", on_click=open_library, icon=":material/arrow_forward:")
+        st.html('<div class="section-kicker">A few ways to begin</div>')
+        with st.container(key="starters"):
+            cols = st.columns(3, gap="small")
+            for col, label, icon, prompt in zip(cols,
+                ["Get the key points", "Find a precise detail", "Explore a document"],
+                [":material/subject:", ":material/manage_search:", ":material/travel_explore:"],
+                ["Summarize the key points in the documents, with sources.", "What deadlines or requirements are explicitly stated in the documents?", "What topics are covered by the indexed documents?"]):
+                col.button(label, icon=icon, width="stretch", on_click=prepare_question, args=(prompt,))
+        st.caption("Choose a starting point, then edit and send. No request is sent until you submit.")
+    else:
+        with st.container(horizontal=True, horizontal_alignment="distribute"):
+            st.markdown("### Ask your knowledge base")
+            st.button("New conversation", icon=":material/add_comment:", on_click=clear_conversation)
+
+    for index, message in enumerate(st.session_state.messages):
+        with st.chat_message(message["role"], avatar=":material/person:" if message["role"] == "user" else ":material/hub:"):
+            if message.get("error"):
+                st.error(message["content"], icon=":material/error:")
+            elif message["role"] == "assistant":
+                render_answer(message["metadata"], index)
+            else:
+                st.markdown(message["content"])
+
+    st.html('<div class="trust-note">Your documents stay in local storage. Relevant passages are sent to the hosted model when you ask a question.</div>')
+    question = st.chat_input("Ask something about your documents…", key="question_input", max_chars=2000,
+                             disabled=not online, submit_mode="disable")
+    if question:
+        st.session_state.messages.append({"role": "user", "content": question})
+        with st.chat_message("user", avatar=":material/person:"):
+            st.markdown(question)
+        with st.chat_message("assistant", avatar=":material/hub:"):
+            with st.spinner("Finding evidence and preparing your answer…", show_time=True):
+                result = api.query(question, top_k=top_k)
+            if result["success"]:
+                data = result["data"]
+                render_answer(data, len(st.session_state.messages))
+                st.session_state.messages.append({"role": "assistant", "content": data.get("answer", ""), "metadata": data})
+            else:
+                code = f" ({result['status']})" if result.get("status") else ""
+                error = f"Query failed{code}: {result['error']}"
+                st.error(error, icon=":material/error:")
+                st.session_state.messages.append({"role": "assistant", "content": error, "error": True})

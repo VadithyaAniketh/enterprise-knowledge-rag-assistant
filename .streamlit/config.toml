@@ -1,0 +1,33 @@
+[server]
+maxUploadSize = 25
+headless = true
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#6550CF"
+backgroundColor = "#F8F9FC"
+secondaryBackgroundColor = "#F0F1F7"
+textColor = "#242738"
+linkColor = "#5C43C5"
+borderColor = "#E1E3ED"
+font = "sans-serif"
+baseRadius = "12px"
+buttonRadius = "10px"
+showWidgetBorder = true
+headingFontWeights = [650, 650, 600, 600, 600, 600]
+greenColor = "#19765B"
+orangeColor = "#95610C"
+redColor = "#B83D56"
+
+[theme.sidebar]
+backgroundColor = "#161925"
+secondaryBackgroundColor = "#232738"
+textColor = "#E9EAF5"
+primaryColor = "#AD9AFF"
+borderColor = "#34394D"

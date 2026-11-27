@@ -161,7 +161,7 @@ The project was identified as Free/unbilled by the user; its numerical account
 limits were not inferred from public pricing or independently inspected. No
 billing changes, paid resources or document-bearing live requests were made.
 
-## Windows / VS Code demo guide (Stage 2D)
+## Windows / VS Code demo guide (Atlas workspace)
 
 Open **File > Open Folder > D:\EnterpriseKnowledgeRAG** in VS Code, then create
 two PowerShell terminals with **Terminal > New Terminal**. The existing `.venv`
@@ -176,7 +176,7 @@ $env:TRANSFORMERS_OFFLINE = "1"
 .\.venv\Scripts\python.exe -B -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-Terminal 2 — existing Streamlit interface:
+Terminal 2 — Atlas Streamlit interface:
 
 ```powershell
 Set-Location -LiteralPath D:\EnterpriseKnowledgeRAG
@@ -185,16 +185,18 @@ $env:BACKEND_API_URL = "http://127.0.0.1:8000"
 ```
 
 Open [the UI](http://127.0.0.1:8501) and [API documentation](http://127.0.0.1:8000/docs).
-The sidebar should show API Online, local storage, and document/vector counts.
+The sidebar should show API & storage connected, and document/vector counts.
 The first indexing or retrieval request can take longer while cached CPU models
 load; subsequent requests reuse them.
 
-1. Upload `examples/moonbeam_demo_policy.md` using **Upload**, then **Upload & Index
-   Document**. This is fictional, non-confidential demo content.
+1. Choose **Add documents** to open **Document library**, select
+   `examples/moonbeam_demo_policy.md`, then choose **Index document**. This is
+   fictional, non-confidential demo content. The receipt reports actual chunks,
+   vectors, duration and duplicate status. Use **Go to ask workspace** afterward.
 2. Ask: **What is the Moonbeam daily travel reimbursement cap, and when must
    receipts be submitted?** Expect **INR 1,250 per day** and **within 7 calendar
    days after returning from a trip**, with a citation to the sample document.
-   Expand **View Supporting Evidence** and check both facts against its text.
+   Click a **Source** button to open its exact passage, then check both facts.
    A matched citation is not an independent factual-support verdict.
 3. Ask: **How many days of paid parental leave does Moonbeam offer?** The sample
    does not state this. Expect an explicit insufficient-information response.
@@ -217,7 +219,8 @@ are needed to handle quota exhaustion: wait for the project's quota reset.
 
 Verification used these commands from PowerShell through the execution tool,
 with the project open in VS Code. Running the commands in VS Code's integrated
-terminals remains a manual user check, as requested. The existing UI layout was preserved.
+terminals remains a manual user check, as requested. Stage 2D preserved the old
+layout; Stage 2E replaced its presentation with the Atlas workspace below.
 
 Stage 2D verification on November 27, 2026 used **two live Gemini requests**:
 its travel answer matched both the INR 1,250 daily cap and the 7-calendar-day
@@ -236,9 +239,75 @@ themselves. Verification servers were stopped afterward so the terminal commands
 above can start cleanly; the main sample remains indexed. No key, legacy database,
 backup, billing setting or GitHub remote was changed.
 
+### Atlas frontend (Stage 2E)
+
+The frontend retains Streamlit and FastAPI, tested with the existing Streamlit
+1.62.0 installation (now the declared minimum). There is no Node build, extra runtime,
+UI package, remote image, custom font download or animation library. Its visual
+system uses cool paper backgrounds, a mineral-ink sidebar and amethyst accents,
+with local CSS transitions and 220ms entrance animations. Reduced-motion system
+preferences disable those effects. Native controls retain keyboard interaction,
+with visible focus indicators; navigation collapses on narrow screens.
+
+**Ask workspace** has editable starter drafts (no API call until submission), a
+chat composer, answer status, citation buttons and expandable source passages.
+Insufficient evidence and missing references have distinct notices. A verified
+reference is not labelled proof of factual support. Each query is independent;
+chat history is retained in the browser session, not passed as model memory.
+**New conversation** clears this session's messages, not indexed documents.
+
+**Document library** supports upload, pending-request status, persistent receipts,
+filename search, document/chunk counts and explicit incomplete-record labels.
+The synchronous API does not expose step percentages, so indexing has an
+indeterminate running indicator rather than fabricated progress. Metadata reads
+use a bounded five-second cache; **Refresh connection** and successful uploads
+invalidate it. Request failures remain visible and never become fake results.
+Uploaded filenames, sections and evidence text are HTML-escaped before styled
+rendering. There is no API key in the frontend; `.env` remains backend-local.
+
+Run both terminals from the repository root so Streamlit loads
+`.streamlit/config.toml`. Stop an existing instance before using the same port.
+The same launch commands above work for the redesigned application. The current
+browser session can be refreshed to load CSS and source changes.
+
+Stage 2E validation: 153 offline tests passed, including 11 new workspace tests;
+13 focused UI tests passed again after the final presentation adjustments. One
+existing Starlette/httpx deprecation warning remains. Browser checks covered
+1105px desktop, 820px laptop and 390px narrow widths, keyboard focus on evidence
+controls, and opening the exact cited passage. One live Gemini question used the
+user-authorized existing document; its factual answer matched the retrieved
+page-1 text. Re-upload correctly returned a duplicate receipt, retaining 10 chunks
+and 10 vectors rather than rewriting existing data. No personal passages are
+included in committed fixtures or screenshots. Stage 2E installs/downloads: zero;
+frontend source and theme files total approximately 26 KiB. Local screenshots
+and validation artifacts stay in the gitignored `data/stage2e-validation/` folder.
+
 ---
 
 ## 💻 API Endpoints Overview
+
+PDF uploads first use pypdf text extraction, then PyMuPDF if needed. Pages with
+visible content but no extractable text (scans or outlined letters) use **local
+Tesseract OCR**. Page numbers remain attached to chunks for citations. Blank pages
+are skipped; unreadable, locked or failed OCR documents return an actionable HTTP
+422 response before indexing. OCR is approximate: check source evidence for names,
+numbers and symbols. No external OCR service receives the PDF.
+
+Install Python dependencies from `requirements.txt` (includes PyMuPDF core,
+`>=1.28.2,<2`; no layout/ONNX package is needed). OCR additionally needs the
+[Tesseract Windows engine](https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md)
+and language data. Detection checks `TESSERACT_CMD`, PATH, the configured application
+data directory's `tools/tesseract/tesseract.exe`, and the standard Windows install.
+This PC has a portable engine at
+`D:\EnterpriseKnowledgeRAGData\tools\tesseract\tesseract.exe`, with English
+`tessdata/eng.traineddata`; no system-wide installation or PATH change is required.
+For another location, set `TESSERACT_CMD` locally in `.env` and restart the API.
+Optional settings: `PDF_OCR_ENABLED=true`, `PDF_OCR_LANGUAGE=eng`,
+`PDF_OCR_DPI=300`, `PDF_OCR_TIMEOUT_SECONDS=60`. Raster input and OCR output pass
+through memory, with a 25-million-pixel page limit and a per-page timeout.
+On this PC PyMuPDF occupies about 53 MiB, the portable OCR engine plus English
+data about 101 MiB, and its retained installer cache about 25 MiB. No ML embedding
+or reranker models need to be downloaded again for OCR.
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -255,12 +324,27 @@ backup, billing setting or GitHub remote was changed.
 ## 🧪 Running Automated Tests
 
 ```bash
-# Run the complete test suite
-pytest -v
+# Run the complete suite with isolated temporary storage and no network or live key
+.venv/Scripts/python.exe -B scripts/run_offline_tests.py
 
-# Run with test coverage report
-pytest --cov=src --cov-report=term-missing
+# Optional coverage (Windows PowerShell, from the repository root)
+.venv/Scripts/python.exe -B scripts/run_offline_tests.py --cov=src --cov-report=term-missing
 ```
+
+The tracked runner replaces the older per-stage validation helpers. It redirects
+Qdrant and SQLite into `data/test-runs/`, clears the live key in the test process,
+uses cached models offline, and blocks network requests and access/writes to the
+active databases, `.env`, backups, virtual environment and model cache. Test
+workspaces are retained for inspection after failures and may be removed once
+confirmed disposable; they are not part of the application's persistent data.
+
+The project cleanup audit is retained under the gitignored `data/cleanup-audit/`
+directory: a compressed complete inventory, per-file deletion manifests with
+sizes/reasons/regeneration status, deletion receipts, and final verification.
+The working `.venv`, `.env`, downloaded models, active external databases, legacy
+databases, backups and Stage 2E screenshots are deliberately preserved. Historical
+scripts and optional Docker deployment files remain for reference; Docker and
+Ollama are not required by the local launch commands above.
 
 ---
 
