@@ -152,6 +152,14 @@ Hugging Face models, not the hosted Gemini HTTP request. `python-multipart` is
 included in both dependency declarations for fresh installs. Stage 2C does not
 establish that the full upload-to-hosted-answer flow or VS Code startup works.
 
+Validation on November 27, 2026: both models ran offline using the existing CPU
+virtual environment; the full offline suite passed 119 tests. The model cache
+contained 183,435,046 bytes (174.937 MiB). Gemini model discovery and one sample
+generation returned HTTP 200, with `gemini-3.5-flash-lite` answering `READY`.
+The project was identified as Free/unbilled by the user; its numerical account
+limits were not inferred from public pricing or independently inspected. No
+billing changes, paid resources or document-bearing live requests were made.
+
 ## 🚀 Step-by-Step Running Guide
 
 ### 1. Environment Configuration
