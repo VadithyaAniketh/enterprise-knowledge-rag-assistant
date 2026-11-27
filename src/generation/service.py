@@ -117,9 +117,10 @@ class GenerationService:
                 temperature=req.temperature,
                 max_tokens=req.max_tokens,
             )
-        except Exception as err:
-            logger.error("LLM synthesis failed: %s", err)
-            raise GenerationError(f"Generation synthesis failed: {err}") from err
+        except GenerationError:
+            raise
+        except Exception:
+            raise GenerationError("LLM synthesis failed unexpectedly. Check the provider configuration.") from None
         generation_latency_ms = (time.perf_counter() - t_gen_start) * 1000.0
 
         # 6. Citation Extraction & Verification Stage

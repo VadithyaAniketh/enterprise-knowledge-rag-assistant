@@ -1,16 +1,38 @@
 """Application configuration management using Pydantic Settings."""
 
+import os
+from pathlib import Path
 from functools import lru_cache
 from typing import Literal, Optional
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ENV_FILE = PROJECT_ROOT / ".env"
+
+
+def data_directory() -> Path:
+    """Stable external data directory, independent of the checkout and working directory."""
+    if os.environ.get("RAG_DATA_DIR"):
+        return resolve_path(os.environ["RAG_DATA_DIR"])
+    if os.name == "nt":
+        if Path("D:/").is_dir():
+            return Path("D:/EnterpriseKnowledgeRAGData")
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "EnterpriseKnowledgeRAG"
+    return Path.home() / ".local" / "share" / "enterprise-knowledge-rag"
+
+
+def resolve_path(value: str) -> Path:
+    path = Path(os.path.expandvars(value)).expanduser()
+    return (path if path.is_absolute() else PROJECT_ROOT / path).resolve()
 
 
 class AppSettings(BaseSettings):
     """Application-level runtime configurations."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
@@ -57,7 +79,7 @@ class QdrantSettings(BaseSettings):
     """Vector database connection and collection configurations."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
@@ -67,9 +89,15 @@ class QdrantSettings(BaseSettings):
         default="local", validation_alias="QDRANT_MODE",
     )
     path: str = Field(
-        default="D:/EnterpriseKnowledgeRAG/data/local/qdrant",
+        default_factory=lambda: str(data_directory() / "qdrant"),
         validation_alias="QDRANT_PATH",
     )
+
+    @field_validator("path", mode="after")
+    @classmethod
+    def absolute_path(cls, value: str) -> str:
+        return str(resolve_path(value))
+
     url: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("QDRANT_URL", "qdrant_url"),
@@ -108,27 +136,32 @@ class SQLiteSettings(BaseSettings):
     """Application relational metadata storage settings."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
     )
 
     local_db_path: str = Field(
-        default="D:/EnterpriseKnowledgeRAG/data/local/metadata.db",
+        default_factory=lambda: str(data_directory() / "metadata.db"),
         validation_alias="LOCAL_METADATA_PATH",
     )
     db_path: str = Field(
-        default="D:/EnterpriseKnowledgeRAG/data/local/metadata.db",
+        default_factory=lambda: str(data_directory() / "metadata.db"),
         validation_alias=AliasChoices("SQLITE_DB_PATH", "SQLITE_DATABASE_PATH", "sqlite_db_path"),
     )
+
+    @field_validator("local_db_path", "db_path", mode="after")
+    @classmethod
+    def absolute_path(cls, value: str) -> str:
+        return str(resolve_path(value))
 
 
 class EmbeddingSettings(BaseSettings):
     """Embedding model configurations."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
@@ -150,13 +183,22 @@ class EmbeddingSettings(BaseSettings):
         default=384,
         validation_alias=AliasChoices("EMBEDDING_DIMENSION", "embedding_dimension"),
     )
+    cache_folder: str = Field(
+        default_factory=lambda: str(data_directory() / "models"),
+        validation_alias="MODEL_CACHE_PATH",
+    )
+
+    @field_validator("cache_folder", mode="after")
+    @classmethod
+    def absolute_cache(cls, value: str) -> str:
+        return str(resolve_path(value))
 
 
 class RerankerSettings(BaseSettings):
     """Cross-encoder reranker model configurations."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
@@ -174,13 +216,22 @@ class RerankerSettings(BaseSettings):
         default="cpu",
         validation_alias=AliasChoices("RERANKER_DEVICE", "reranker_device"),
     )
+    cache_folder: str = Field(
+        default_factory=lambda: str(data_directory() / "models"),
+        validation_alias="MODEL_CACHE_PATH",
+    )
+
+    @field_validator("cache_folder", mode="after")
+    @classmethod
+    def absolute_cache(cls, value: str) -> str:
+        return str(resolve_path(value))
 
 
 class LLMSettings(BaseSettings):
     """Configurable LLM provider settings."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
@@ -197,11 +248,14 @@ class LLMSettings(BaseSettings):
     api_key: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("LLM_API_KEY", "llm_api_key"),
+        repr=False,
     )
     api_base: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("LLM_API_BASE", "llm_api_base"),
     )
+    timeout_seconds: float = Field(default=60.0, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
+
     temperature: float = Field(
         default=0.0,
         validation_alias=AliasChoices("LLM_TEMPERATURE", "llm_temperature"),
@@ -216,7 +270,7 @@ class IngestionSettings(BaseSettings):
     """Document processing and chunking configurations."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",
@@ -240,7 +294,7 @@ class Settings(BaseSettings):
     """Unified Settings aggregating all sub-configurations."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         populate_by_name=True,
         extra="ignore",

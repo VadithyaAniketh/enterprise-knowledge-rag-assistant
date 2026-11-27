@@ -19,9 +19,15 @@ class OpenAIProvider(BaseLLMProvider):
         self.settings = settings or get_settings().llm
         self._api_key = self.settings.api_key or ""
         self._model = self.settings.model
-        default_base = "http://localhost:11434/v1" if self.settings.provider.lower() == "ollama" else "https://api.openai.com/v1"
+        default_base = {
+            "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "groq": "https://api.groq.com/openai/v1",
+            "ollama": "http://localhost:11434/v1",
+        }.get(self.settings.provider.lower(), "https://api.openai.com/v1")
         self._base_url = (self.settings.api_base or default_base).rstrip("/")
-        self._timeout = 120.0
+        self._timeout = self.settings.timeout_seconds
+        if self.settings.provider.lower() == "gemini" and self._base_url != default_base:
+            raise GenerationError("Gemini requires its official OpenAI-compatible API base URL.")
 
     @property
     def provider_name(self) -> str:
@@ -43,6 +49,8 @@ class OpenAIProvider(BaseLLMProvider):
         if not messages:
             return ""
 
+        if self.settings.provider.lower() in {"gemini", "groq", "openai"} and not self._api_key:
+            raise GenerationError("Missing LLM API key. Set LLM_API_KEY in the local, gitignored .env file.")
         url = f"{self._base_url}/chat/completions"
         headers = {
             "Content-Type": "application/json",
@@ -62,29 +70,40 @@ class OpenAIProvider(BaseLLMProvider):
                 response = client.post(url, headers=headers, json=payload)
 
             if response.status_code != 200:
-                err_msg = f"LLM API error ({response.status_code}): {response.text[:200]}"
-                logger.error("OpenAI provider error: %s", err_msg)
-                raise GenerationError(err_msg)
+                status = response.status_code
+                if status in (401, 403):
+                    message = "LLM authentication or permission failed. Check LLM_API_KEY locally and the project's API access."
+                elif status == 429:
+                    message = "LLM free-tier quota or rate limit exhausted. Wait for quota reset and check this project's active limits; billing is not required or enabled by this application."
+                elif status == 404:
+                    message = "LLM model is unavailable to this project. Check LLM_MODEL and the provider's model availability."
+                else:
+                    message = f"LLM provider rejected the request (HTTP {status}). Check the model configuration or retry later."
+                details = {"provider_status": status}
+                retry = response.headers.get("retry-after", "")
+                if retry.isdigit() and int(retry) <= 86400:
+                    details["retry_after_seconds"] = int(retry)
+                # Never include response bodies, URLs or exception text: they can echo credentials.
+                logger.warning("LLM provider request failed (HTTP %d)", status)
+                raise GenerationError(message, details=details, status_code=429 if status == 429 else 502)
 
             data = response.json()
             choices = data.get("choices", [])
             if not choices:
-                raise GenerationError("LLM API returned response with no choices.")
-
-            content = choices[0].get("message", {}).get("content", "")
+                raise GenerationError("LLM API returned no answer choices.")
+            content = choices[0].get("message", {}).get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise GenerationError("LLM returned no answer text. Check the output token limit and model settings.")
             return content.strip()
 
-        except httpx.TimeoutException as err:
-            logger.error("LLM API request timed out after %.1fs", self._timeout)
-            raise GenerationError(f"LLM request timed out after {self._timeout}s: {err}") from err
-        except httpx.RequestError as err:
-            logger.error("LLM API network communication failure: %s", err)
-            raise GenerationError(f"LLM network communication failure: {err}") from err
+        except httpx.TimeoutException:
+            raise GenerationError("LLM request timed out. Retry later or adjust LLM_TIMEOUT_SECONDS.", status_code=504) from None
+        except httpx.RequestError:
+            raise GenerationError("Cannot reach the LLM provider. Check the internet connection, DNS, proxy and firewall.", status_code=503) from None
         except GenerationError:
             raise
-        except Exception as err:
-            logger.error("Unexpected error in OpenAI provider: %s", err)
-            raise GenerationError(f"LLM generation failed: {err}") from err
+        except Exception:
+            raise GenerationError("LLM returned an invalid or unexpected response. Retry later.") from None
 
     def check_health(self) -> bool:
         """Check whether the LLM endpoint is reachable."""
@@ -95,6 +114,6 @@ class OpenAIProvider(BaseLLMProvider):
                 headers["Authorization"] = f"Bearer {self._api_key}"
             with httpx.Client(timeout=5.0) as client:
                 res = client.get(url, headers=headers)
-                return res.status_code in (200, 401)  # 401 means endpoint reachable even if key missing
+                return res.status_code == 200
         except Exception:
             return False

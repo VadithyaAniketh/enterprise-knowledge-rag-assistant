@@ -12,7 +12,7 @@ def test_default_settings() -> None:
     assert settings.qdrant.collection_name == "enterprise_knowledge"
     assert settings.qdrant.port == 6333
     assert settings.embedding.dimension == 384
-    assert settings.llm.provider in ("openai", "ollama")
+    assert settings.llm.provider in ("openai", "ollama", "gemini", "groq")
     assert settings.llm.temperature == 0.0
     assert settings.ingestion.chunk_size == 512
     assert settings.ingestion.chunk_overlap == 64

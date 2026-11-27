@@ -63,5 +63,5 @@ class RetrievalError(AppError):
 class GenerationError(AppError):
     """Raised when LLM generation or citation verification fails."""
 
-    def __init__(self, message: str, details: Optional[Any] = None) -> None:
-        super().__init__(message=message, status_code=502, details=details)
+    def __init__(self, message: str, details: Optional[Any] = None, status_code: int = 502) -> None:
+        super().__init__(message=message, status_code=status_code, details=details)

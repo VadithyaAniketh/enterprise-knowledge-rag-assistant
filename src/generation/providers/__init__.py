@@ -12,7 +12,7 @@ def get_llm_provider(settings: Optional[LLMSettings] = None) -> BaseLLMProvider:
     llm_settings = settings or get_settings().llm
     provider_name = llm_settings.provider.lower().strip()
 
-    if provider_name in ("openai", "azure", "ollama", "localai", "vllm"):
+    if provider_name in ("gemini", "groq", "openai", "azure", "ollama", "localai", "vllm"):
         return OpenAIProvider(settings=llm_settings)
     elif provider_name == "mock":
         return MockLLMProvider(model_name=llm_settings.model)

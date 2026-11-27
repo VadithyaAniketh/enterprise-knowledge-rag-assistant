@@ -35,6 +35,7 @@ class EmbeddingService:
                 self._model = SentenceTransformer(
                     model_name_or_path=self.settings.model_name,
                     device=self.settings.device,
+                    cache_folder=self.settings.cache_folder,
                 )
                 # Support both modern get_embedding_dimension and legacy get_sentence_embedding_dimension
                 if hasattr(self._model, "get_embedding_dimension"):

@@ -32,6 +32,7 @@ class CrossEncoderReranker:
                 self._model = CrossEncoder(
                     model_name=self.settings.model_name,
                     device=self.settings.device,
+                    cache_folder=self.settings.cache_folder,
                 )
                 logger.info("Cross-Encoder model loaded successfully.")
             except Exception as err:

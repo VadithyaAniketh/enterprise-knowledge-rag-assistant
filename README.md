@@ -49,10 +49,18 @@ Qdrant server process. The defaults are deliberately separate from legacy data:
 
 | Setting | Default |
 | --- | --- |
-| `QDRANT_PATH` | `D:/EnterpriseKnowledgeRAG/data/local/qdrant` |
-| `LOCAL_METADATA_PATH` | `D:/EnterpriseKnowledgeRAG/data/local/metadata.db` |
+| `QDRANT_PATH` | `D:/EnterpriseKnowledgeRAGData/qdrant` |
+| `LOCAL_METADATA_PATH` | `D:/EnterpriseKnowledgeRAGData/metadata.db` |
 
-Both paths can be overridden with environment variables. Keep the matching pair
+Both paths can be overridden with environment variables. Defaults live outside
+the checkout: Windows prefers `D:/EnterpriseKnowledgeRAGData` when D: is available,
+otherwise `%LOCALAPPDATA%/EnterpriseKnowledgeRAG`; other systems use
+`~/.local/share/enterprise-knowledge-rag`. `RAG_DATA_DIR` can override the root
+through the process environment. Relative path overrides resolve against the
+checkout root, and `.env` is loaded from that root regardless of the current
+working directory. Moving the checkout does not change the default external data
+location. No existing storage is moved or migrated automatically.
+ Keep the matching pair
 together when backing up or restoring, with the API stopped. In local mode,
 `QDRANT_URL`, server host/port settings, and legacy `SQLITE_DATABASE_PATH` /
 `SQLITE_DB_PATH` do not select API storage. Use `LOCAL_METADATA_PATH` instead.
@@ -93,6 +101,56 @@ embeddings, temporary SQLite and embedded Qdrant, and do not download models:
 ```powershell
 .\.venv\Scripts\python.exe -B -m pytest tests/integration/test_local_persistence.py -p no:cacheprovider
 ```
+
+## Hosted generation preparation (Stage 2C)
+
+Gemini is proprietary, not open-weight. The existing HTTP provider now explicitly
+supports Gemini's OpenAI-compatible endpoint, without an additional API SDK.
+`gemini-3.5-flash-lite` is the documented free-tier candidate. Verify your own
+project's current model access and nonzero quota in [AI Studio's limits page](https://aistudio.google.com/rate-limit);
+public limits and model discovery do not prove the billing tier of an account.
+Do not enable billing. Free-tier submitted content may be used to improve Google
+products: use only non-confidential samples for the initial check.
+
+Create a key at [Google AI Studio](https://aistudio.google.com/apikey) and enter it
+only in the checkout's gitignored `.env`. Never send a key in chat. Set:
+
+```dotenv
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.5-flash-lite
+LLM_API_BASE=https://generativelanguage.googleapis.com/v1beta/openai
+LLM_API_KEY=""
+LLM_TIMEOUT_SECONDS=60
+```
+
+Replace the empty key locally. The application cannot verify billing status from
+an API key; the live-check command requires explicit confirmation that the
+project is Free/unbilled. It performs read-only model discovery followed by at
+most one tiny, non-confidential generation request, with no automatic retries:
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/check_hosted_llm.py --confirm-free-project
+```
+
+Model availability is not assumed if discovery or generation fails. Authentication,
+quota, unavailable-model, timeout and network errors use sanitized messages;
+response bodies and credential-bearing exception details are not logged. Quota
+errors retain HTTP 429 through the generation service.
+
+`MODEL_CACHE_PATH` configures both local models; it defaults to the external data
+root's `models` directory. Download only the embedding and reranker weights and
+support files (no Ollama model or alternative ONNX/TF weights) with:
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/prepare_models.py
+```
+
+The preparation script prints model revisions and measured cache bytes. After
+preparation, `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` can be set in the
+PowerShell process to validate reuse without further downloads. These flags affect
+Hugging Face models, not the hosted Gemini HTTP request. `python-multipart` is
+included in both dependency declarations for fresh installs. Stage 2C does not
+establish that the full upload-to-hosted-answer flow or VS Code startup works.
 
 ## 🚀 Step-by-Step Running Guide
 
