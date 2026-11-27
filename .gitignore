@@ -66,6 +66,10 @@ coverage.xml
 data/
 uploads/
 storage/
+# Required storage Python package (runtime storage directories stay ignored)
+!src/storage/
+src/storage/*
+!src/storage/*.py
 qdrant_storage/
 qdrant_data/
 
