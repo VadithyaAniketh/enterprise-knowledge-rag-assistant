@@ -147,9 +147,11 @@ with st.sidebar:
         qdrant_ok = status_info.get("qdrant_connected", False)
         st.success(f"🟢 API Online (v{status_info.get('api_version', '0.1.0')})")
         if qdrant_ok:
-            st.markdown(f"**Qdrant Vector DB:** 🟢 Connected")
+            st.markdown(f"**Vector storage:** 🟢 {status_info.get('storage_mode', 'unknown')}")
         else:
-            st.markdown(f"**Qdrant Vector DB:** 🟡 In-Memory Mode")
+            st.markdown("**Vector storage:** 🔴 Unavailable")
+        if status_info.get("status") == "degraded":
+            st.warning("Knowledge-base storage is incomplete or unavailable. Check API status and logs.")
 
         col1, col2 = st.columns(2)
         with col1:

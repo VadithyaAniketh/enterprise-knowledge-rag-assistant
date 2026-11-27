@@ -1,10 +1,11 @@
 """Qdrant vector database storage adapter and repository."""
 
 import uuid
+import math
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
-from qdrant_client.http.exceptions import UnexpectedResponse
 
 from src.core.config import QdrantSettings, get_settings
 from src.core.exceptions import StorageError
@@ -33,39 +34,74 @@ class QdrantAdapter:
         self.settings = settings or get_settings().qdrant
         self.collection_name = self.settings.collection_name
 
-        if client is not None:
-            self.client = client
-        elif in_memory or self.settings.host == ":memory:" or (self.settings.url and self.settings.url == ":memory:"):
-            logger.info("Initializing in-memory Qdrant client.")
-            self.client = QdrantClient(location=":memory:")
-        else:
-            api_key = self.settings.api_key if self.settings.api_key else None
-            target_desc = self.settings.url or f"{self.settings.host}:{self.settings.port}"
-            try:
-                if self.settings.url:
-                    self.client = QdrantClient(
-                        url=self.settings.url,
-                        api_key=api_key,
-                        prefer_grpc=self.settings.prefer_grpc,
-                        timeout=10.0,
-                    )
-                else:
-                    self.client = QdrantClient(
-                        host=self.settings.host,
-                        port=self.settings.port,
-                        grpc_port=self.settings.grpc_port,
-                        api_key=api_key,
-                        https=self.settings.https,
-                        prefer_grpc=self.settings.prefer_grpc,
-                        timeout=10.0,
-                    )
-            except Exception as err:
-                logger.warning(
-                    "Failed to connect to Qdrant at %s (%s). Falling back to in-memory mode.",
-                    target_desc,
-                    err,
-                )
+        self.mode = self.settings.mode
+        self.path = None
+        if in_memory or self.settings.host == ":memory:" or self.settings.url == ":memory:":
+            self.mode = "memory"
+        try:
+            if client is not None:
+                self.client = client
+                self.mode = "injected"
+            elif self.mode == "memory":
                 self.client = QdrantClient(location=":memory:")
+            elif self.mode == "local":
+                self.path = str(Path(self.settings.path).resolve())
+                self.client = QdrantClient(path=self.path)
+            elif self.settings.url:
+                self.client = QdrantClient(
+                    url=self.settings.url, api_key=self.settings.api_key,
+                    prefer_grpc=self.settings.prefer_grpc, timeout=10.0,
+                )
+            else:
+                self.client = QdrantClient(
+                    host=self.settings.host, port=self.settings.port,
+                    grpc_port=self.settings.grpc_port, api_key=self.settings.api_key,
+                    https=self.settings.https, prefer_grpc=self.settings.prefer_grpc,
+                    timeout=10.0,
+                )
+        except Exception as err:
+            raise StorageError(
+                f"Cannot open Qdrant in {self.mode} mode. Check the storage path, "
+                "permissions and whether another API process holds its lock."
+            ) from err
+
+    def close(self) -> None:
+        """Flush persistent storage and release its exclusive directory lock."""
+        self.client.close()
+
+    def persisted_chunks(self, document_id: Optional[str] = None) -> List[DocumentChunk]:
+        """Read the authoritative chunk text from vector point payloads, with pagination."""
+        try:
+            if not self.client.collection_exists(self.collection_name):
+                return []
+            query_filter = None
+            if document_id is not None:
+                query_filter = models.Filter(must=[models.FieldCondition(
+                    key="document_id", match=models.MatchValue(value=document_id),
+                )])
+            chunks = []
+            vector_size = self.client.get_collection(self.collection_name).config.params.vectors.size
+            offset = None
+            while True:
+                points, offset = self.client.scroll(
+                    collection_name=self.collection_name, scroll_filter=query_filter,
+                    limit=256, offset=offset, with_payload=True, with_vectors=True,
+                )
+                for point in points:
+                    if (not isinstance(point.vector, list) or len(point.vector) != vector_size
+                            or not all(math.isfinite(value) for value in point.vector)):
+                        raise StorageError("A persisted chunk has no usable dense vector.")
+                    payload = dict(point.payload or {})
+                    chunks.append(DocumentChunk(
+                        chunk_id=payload["chunk_id"], chunk_index=payload["chunk_index"],
+                        text=payload["text"], metadata=payload,
+                    ))
+                if offset is None:
+                    return chunks
+        except StorageError:
+            raise
+        except Exception as err:
+            raise StorageError("Cannot restore chunk text from Qdrant payloads.") from err
 
     @staticmethod
     def generate_point_id(document_id: str, chunk_id: str) -> str:
@@ -74,7 +110,7 @@ class QdrantAdapter:
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, seed))
 
     def check_health(self) -> bool:
-        """Verify Qdrant server reachability."""
+        """Verify the configured local, memory or server client is usable."""
         try:
             # Simple ping by listing collections
             self.client.get_collections()
@@ -120,6 +156,8 @@ class QdrantAdapter:
 
     def _create_payload_indexes(self, col_name: str) -> None:
         """Create keyword/integer payload indexes on metadata fields for fast filtering."""
+        if self.mode != "server":
+            return
         index_fields = [
             ("document_id", models.PayloadSchemaType.KEYWORD),
             ("document_type", models.PayloadSchemaType.KEYWORD),
@@ -208,6 +246,8 @@ class QdrantAdapter:
         """Delete all points associated with a specific document_id."""
         col_name = collection_name or self.collection_name
         try:
+            if not self.client.collection_exists(col_name):
+                return 0
             filter_condition = models.Filter(
                 must=[
                     models.FieldCondition(
@@ -289,5 +329,7 @@ class QdrantAdapter:
         try:
             res = self.client.count(collection_name=col_name, exact=True)
             return res.count
-        except Exception:
-            return 0
+        except Exception as err:
+            if self.check_health() and not self.client.collection_exists(col_name):
+                return 0
+            raise StorageError("Cannot count Qdrant vectors.") from err

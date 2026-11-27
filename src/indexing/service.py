@@ -4,7 +4,8 @@ from pathlib import Path
 import time
 from typing import Any, Dict, Optional, Union
 
-from src.core.exceptions import AppError
+from src.core.exceptions import AppError, StorageError
+from src.storage.coordination import synchronized
 from src.core.logging import setup_logging
 from src.indexing.models import IndexingResult
 from src.ingestion.detector import DocumentDetector
@@ -35,6 +36,7 @@ class IndexingService:
         self.metadata_store = metadata_store or SQLiteMetadataStore()
         self.bm25_retriever = bm25_retriever
 
+    @synchronized
     def index_file(
         self,
         file_path: Union[str, Path],
@@ -63,7 +65,7 @@ class IndexingService:
         # 2. Check if already indexed (Idempotency)
         if not force_reindex:
             existing_doc = self.metadata_store.get_document_by_checksum(checksum)
-            if existing_doc and existing_doc.get("status") == "indexed":
+            if existing_doc and self._complete_duplicate(existing_doc):
                 elapsed = time.perf_counter() - start_time
                 logger.info(
                     "Document '%s' (checksum: %s...) is already indexed with ID '%s'. Skipping.",
@@ -94,6 +96,7 @@ class IndexingService:
             start_time=start_time,
         )
 
+    @synchronized
     def index_bytes(
         self,
         content: bytes,
@@ -109,7 +112,7 @@ class IndexingService:
         # Check idempotency
         if not force_reindex:
             existing_doc = self.metadata_store.get_document_by_checksum(checksum)
-            if existing_doc and existing_doc.get("status") == "indexed":
+            if existing_doc and self._complete_duplicate(existing_doc):
                 elapsed = time.perf_counter() - start_time
                 logger.info(
                     "Document '%s' is already indexed with ID '%s'. Skipping.",
@@ -149,36 +152,22 @@ class IndexingService:
         doc_name = processed_doc.metadata.document_name
         doc_type = processed_doc.metadata.document_type.value
 
+        replacing = False
         try:
-            # Mark processing state in SQLite
-            self.metadata_store.record_document(
-                processed_doc=processed_doc,
-                status="processing",
-            )
-
-            # Generate batch dense embeddings
+            # Compute embeddings before replacing persisted records.
             chunks = processed_doc.chunks
-            if chunks:
-                logger.info("Generating embeddings for %d chunks of '%s'...", len(chunks), doc_name)
-                embeddings = self.embedding_service.embed_chunks(chunks)
-
-                # Upsert into Qdrant vector database
-                vectors_indexed = self.qdrant_adapter.upsert_chunks(
-                    chunks=chunks,
-                    embeddings=embeddings,
-                )
-
-                # Synchronize with BM25 if retriever attached
-                if self.bm25_retriever is not None:
-                    self.bm25_retriever.index_document(processed_doc)
-            else:
-                vectors_indexed = 0
-
-            # Update SQLite status to indexed
-            self.metadata_store.update_document_status(
-                document_id=doc_id,
-                status="indexed",
-            )
+            if not chunks:
+                raise StorageError("Document contains no indexable text.")
+            embeddings = self.embedding_service.embed_chunks(chunks)
+            replacing = True
+            self.metadata_store.record_document(processed_doc=processed_doc, status="processing")
+            # Remove stale points when force-reindex changes the chunk boundaries.
+            self.qdrant_adapter.delete_document_chunks(doc_id)
+            vectors_indexed = self.qdrant_adapter.upsert_chunks(chunks, embeddings)
+            self.metadata_store.update_document_status(document_id=doc_id, status="indexed")
+            if self.bm25_retriever is not None:
+                self.bm25_retriever.remove_document(doc_id)
+                self.bm25_retriever.index_document(processed_doc)
 
             elapsed = time.perf_counter() - start_time
             logger.info(
@@ -201,23 +190,50 @@ class IndexingService:
 
         except Exception as err:
             logger.error("Failed to index document '%s': %s", doc_name, err)
-            self.metadata_store.update_document_status(
-                document_id=doc_id,
-                status="failed",
-                error_message=str(err),
-            )
+            if replacing:
+                # Compensate for partial writes; a failed operation is never indexed.
+                if self.bm25_retriever is not None:
+                    self.bm25_retriever.remove_document(doc_id)
+                try:
+                    self.qdrant_adapter.delete_document_chunks(doc_id)
+                finally:
+                    self.metadata_store.update_document_status(
+                        document_id=doc_id, status="failed", error_message=str(err),
+                    )
             elapsed = time.perf_counter() - start_time
             raise AppError(f"Indexing failed for '{doc_name}': {err}") from err
 
+    def _complete_duplicate(self, document: Dict) -> bool:
+        """Only skip when both persistent stores contain the complete document."""
+        if document.get("status") != "indexed":
+            return False
+        chunks = self.qdrant_adapter.persisted_chunks(document["document_id"])
+        expected = self.metadata_store.document_chunk_ids(document["document_id"])
+        if len(chunks) != document["total_chunks"] or not expected:
+            return False
+        if {c.chunk_id for c in chunks} != expected or any(not c.text.strip() for c in chunks):
+            return False
+        if self.bm25_retriever is not None:
+            self.bm25_retriever.remove_document(document["document_id"])
+            self.bm25_retriever.index_chunks(chunks)
+        return True
+
+    @synchronized
     def delete_document(self, document_id: str) -> bool:
         """Remove document vectors from Qdrant, metadata from SQLite, and corpus from BM25."""
+        previous = self.metadata_store.get_document(document_id)
+        vectors_deleted = False
         try:
+            self.metadata_store.update_document_status(document_id, status="deleting")
             self.qdrant_adapter.delete_document_chunks(document_id)
-            self.metadata_store.delete_document(document_id)
+            vectors_deleted = True
             if self.bm25_retriever is not None:
                 self.bm25_retriever.remove_document(document_id)
+            self.metadata_store.delete_document(document_id)
             logger.info("Completely deleted document '%s'", document_id)
             return True
         except Exception as err:
+            if not vectors_deleted and previous:
+                self.metadata_store.update_document_status(document_id, status=previous["status"])
             logger.error("Failed to delete document '%s': %s", document_id, err)
             return False

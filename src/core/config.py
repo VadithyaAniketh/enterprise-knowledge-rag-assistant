@@ -63,6 +63,13 @@ class QdrantSettings(BaseSettings):
         extra="ignore",
     )
 
+    mode: Literal["local", "server", "memory"] = Field(
+        default="local", validation_alias="QDRANT_MODE",
+    )
+    path: str = Field(
+        default="D:/EnterpriseKnowledgeRAG/data/local/qdrant",
+        validation_alias="QDRANT_PATH",
+    )
     url: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("QDRANT_URL", "qdrant_url"),
@@ -107,8 +114,12 @@ class SQLiteSettings(BaseSettings):
         extra="ignore",
     )
 
+    local_db_path: str = Field(
+        default="D:/EnterpriseKnowledgeRAG/data/local/metadata.db",
+        validation_alias="LOCAL_METADATA_PATH",
+    )
     db_path: str = Field(
-        default="data/app_metadata.db",
+        default="D:/EnterpriseKnowledgeRAG/data/local/metadata.db",
         validation_alias=AliasChoices("SQLITE_DB_PATH", "SQLITE_DATABASE_PATH", "sqlite_db_path"),
     )
 

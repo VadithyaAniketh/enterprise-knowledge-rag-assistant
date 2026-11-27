@@ -1,5 +1,6 @@
 """SQLite metadata repository for tracking document and chunk states."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -18,13 +19,19 @@ class SQLiteMetadataStore:
 
     def __init__(self, settings: Optional[SQLiteSettings] = None) -> None:
         """Initialize SQLite database path and ensure directory structure."""
-        self.settings = settings or get_settings().sqlite
+        if settings is None:
+            app_settings = get_settings()
+            settings = app_settings.sqlite
+            if app_settings.qdrant.mode != "server":
+                settings = settings.model_copy(update={"db_path": settings.local_db_path})
+        self.settings = settings
         self.db_path = Path(self.settings.db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.init_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
-        """Create and configure a SQLite connection."""
+    @contextmanager
+    def _get_connection(self):
+        """Commit/rollback each operation and always close the SQLite connection."""
         try:
             conn = sqlite3.connect(
                 str(self.db_path),
@@ -35,9 +42,13 @@ class SQLiteMetadataStore:
             # Enable WAL mode for better concurrency and foreign keys
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA foreign_keys=ON;")
-            return conn
+            try:
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
         except Exception as err:
-            raise StorageError(f"Failed to connect to SQLite metadata database: {err}") from err
+            raise StorageError(f"SQLite metadata operation failed: {err}") from err
 
     def init_db(self) -> None:
         """Initialize schema tables and indexes if they do not exist."""
@@ -229,6 +240,14 @@ class SQLiteMetadataStore:
             )
             row = cursor.fetchone()
             return dict(row) if row else None
+
+    def document_chunk_ids(self, document_id: str) -> set[str]:
+        """Return expected chunk IDs; metadata alone is not recovery evidence."""
+        with self._get_connection() as conn:
+            return {row[0] for row in conn.execute(
+                "SELECT chunk_id FROM document_chunks WHERE document_id = ?",
+                (document_id,),
+            )}
 
     def list_documents(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
         """List all tracked documents, optionally filtering by status."""

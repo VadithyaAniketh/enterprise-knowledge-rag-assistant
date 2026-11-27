@@ -1,8 +1,6 @@
 """FastAPI dependency providers for shared service singletons."""
 
 from functools import lru_cache
-from typing import Optional
-
 from src.core.config import get_settings
 from src.generation.context import ContextEngineer
 from src.generation.prompts import PromptBuilder
@@ -73,3 +71,12 @@ def get_generation_service() -> GenerationService:
         prompt_builder=PromptBuilder(),
         llm_provider=get_llm_provider(),
     )
+
+
+def clear_service_caches() -> None:
+    """Drop references after shutdown so a restart opens a new client and BM25 index."""
+    for factory in (
+        get_generation_service, get_retrieval_service, get_indexing_service,
+        get_bm25_retriever, get_qdrant_adapter, get_sqlite_store,
+    ):
+        factory.cache_clear()

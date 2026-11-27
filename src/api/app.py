@@ -13,6 +13,10 @@ from src.api.routes.status import router as status_router
 from src.core.config import Settings, get_settings
 from src.core.exceptions import AppError
 from src.core.logging import setup_logging
+from src.api.dependencies import (
+    get_qdrant_adapter, get_sqlite_store, get_bm25_retriever, clear_service_caches,
+)
+from src.indexing.recovery import restore_bm25
 
 
 @asynccontextmanager
@@ -26,8 +30,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         settings.app.version,
         settings.app.env,
     )
-    yield
-    logger.info("Shutting down %s", settings.app.name)
+    adapter = None
+    try:
+        # Resolve the same singleton dependencies used by request handlers.
+        def resolve(factory):
+            return app.dependency_overrides.get(factory, factory)()
+        adapter = resolve(get_qdrant_adapter)
+        store = resolve(get_sqlite_store)
+        bm25 = resolve(get_bm25_retriever)
+        app.state.restored_chunks = restore_bm25(store, adapter, bm25)
+        yield
+    finally:
+        try:
+            if adapter is not None:
+                adapter.close()
+        finally:
+            clear_service_caches()
+            logger.info("Shutting down %s", settings.app.name)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

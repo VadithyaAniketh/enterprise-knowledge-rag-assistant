@@ -15,6 +15,7 @@ from src.retrieval.models import (
 from src.retrieval.reranker import CrossEncoderReranker, get_cross_encoder_reranker
 from src.storage.embeddings import EmbeddingService, get_embedding_service
 from src.storage.qdrant_adapter import QdrantAdapter
+from src.storage.coordination import synchronized
 
 logger = setup_logging()
 
@@ -31,16 +32,14 @@ class RetrievalService:
         qdrant_adapter: Optional[QdrantAdapter] = None,
     ) -> None:
         """Initialize retrieval pipeline with component retrievers and rerankers."""
-        embed_svc = embedding_service or get_embedding_service()
-        qdrant_adp = qdrant_adapter or QdrantAdapter()
-
         self.dense_retriever = dense_retriever or DenseRetriever(
-            embedding_service=embed_svc,
-            qdrant_adapter=qdrant_adp,
+            embedding_service=embedding_service or get_embedding_service(),
+            qdrant_adapter=qdrant_adapter or QdrantAdapter(),
         )
         self.bm25_retriever = bm25_retriever or BM25Retriever()
         self.reranker = reranker or get_cross_encoder_reranker()
 
+    @synchronized
     def retrieve(self, request: Union[str, RetrievalRequest]) -> RetrievalResponse:
         """Execute retrieval workflow based on request configuration.
 
